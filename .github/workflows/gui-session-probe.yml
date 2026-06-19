@@ -1,0 +1,41 @@
+name: gui-session-probe
+
+# Runs the AppKit foreground probe on Blacksmith macOS and, for contrast, on a
+# GitHub-hosted macOS runner (which has a logged-in GUI session). Expectation:
+#   - macos-15 (GitHub-hosted): PASS
+#   - blacksmith-6vcpu-macos-15: FAIL (no foreground GUI session)
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - blacksmith-6vcpu-macos-15
+          - macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runner session / WindowServer state
+        run: |
+          set +e
+          echo "runner_label=${{ matrix.runner }}"
+          echo "runner_name=${RUNNER_NAME:-?}"
+          sw_vers
+          echo "console_user=$(stat -f %Su /dev/console)   (root => nobody logged into Aqua)"
+          echo "WindowServer / loginwindow:"
+          ps -axo pid,user,comm | grep -iE '[W]indowServer|[l]oginwindow' || echo "  (none running)"
+          echo "automation mode (documented headless XCTest unblock):"
+          sudo -n automationmodetool enable-automationmode-without-authentication 2>&1 | head -3 \
+            || echo "  (sudo/automationmodetool unavailable)"
+
+      - name: Build + run AppKit foreground probe
+        run: |
+          set -euo pipefail
+          swiftc -O Sources/probe/main.swift -o "${RUNNER_TEMP}/gui-probe"
+          "${RUNNER_TEMP}/gui-probe"
